@@ -34,7 +34,7 @@ jobs:
         uses: quarto-dev/quarto-actions/setup@v2
 
       - name: Install analysis packages
-        run: Rscript -e 'install.packages(c("jsonlite", "dplyr", "ggplot2", "car", "emmeans", "knitr"), repos = "https://cloud.r-project.org")'
+        run: Rscript -e 'install.packages(c("jsonlite", "dplyr", "ggplot2", "car", "emmeans", "knitr" "rmarkdown"), repos = "https://cloud.r-project.org")'
 
       - name: Render Quarto article
         run: quarto render Mapping_the_Wild.qmd --output-dir _site
