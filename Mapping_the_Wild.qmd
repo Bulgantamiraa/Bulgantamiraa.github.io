@@ -1,0 +1,180 @@
+---
+title: "Mapping the Wild"
+subtitle: "What makes a trail memorable? A case study across U.S. national parks"
+author: "Enkhbulgan Ganbold"
+date: "2026-12-09"
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 2
+    code-fold: false
+    code-tools: true
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# A good hike is more than a view
+
+A trail can ask a lot from a hiker: a long climb, a repetitive return route, or miles of quiet forest before the payoff arrives. What makes people remember it as a five-star day? I wanted to look beyond raw park averages and compare trails while accounting for how long, steep, and difficult they are, as well as the experiences along the way.
+
+**The short version:** among the highlighted features, waterfalls have the largest positive adjusted association (+0.10 rating points), wildlife is associated with a smaller increase (+0.04), and elevation gain is associated with about +0.02 points per 1,000 feet. Trail length has little evidence of a linear relationship with rating in this model. Views appear most helpful on out-and-back routes, but the formal interaction test does not meet the 5% significance threshold. For parks with at least 10 trail records, **Channel Islands National Park** has the highest adjusted estimate. The overall numerical leader is Fort Pickens, but it has only two records, so that ranking is very uncertain.
+
+This is an analysis of recorded trail ratings, not a causal experiment. “Associated with” is the right language: the model can compare recorded features, but it cannot prove that adding a waterfall or view would cause a rating to rise.
+
+## What went into the model
+
+I converted distance to miles and elevation gain to thousands of feet so the measurements are familiar to a U.S. audience. I treated park, difficulty, route layout, and the three highlight indicators as categorical traits. Length and elevation gain capture the trail's physical scale; difficulty captures a separate recorded challenge rating. Park accounts for broad differences in setting and visitor experience. Waterfalls, wildlife, and views represent memorable features hikers might respond to. I included `route_type * has_views` because the value of a view may depend on how a route is structured.
+
+I left `number_of_reviews` out of the predictors. It describes how much feedback a trail received, rather than a feature of the hike itself, and may reflect a trail's visibility or popularity. I also left city out because park already provides the environmental grouping needed for this question.
+
+```{r}
+library(jsonlite)
+library(dplyr)
+library(ggplot2)
+library(car)
+library(emmeans)
+library(knitr)
+
+trails_raw <- fromJSON("all_trails.json")
+
+trails <- trails_raw |>
+  filter(average_rating >= 1, average_rating <= 5) |>
+  mutate(
+    length_miles = length_meters / 1609.344,
+    elevation_gain_1000ft = elevation_gain_meters * 3.28084 / 1000,
+    park_name = factor(park_name),
+    difficulty_rating = factor(difficulty_rating),
+    route_type = factor(route_type),
+    has_views = factor(has_views, levels = c(FALSE, TRUE),
+                       labels = c("No views", "Views")),
+    has_waterfall = factor(has_waterfall, levels = c(FALSE, TRUE),
+                           labels = c("No waterfall", "Waterfall")),
+    has_wildlife = factor(has_wildlife, levels = c(FALSE, TRUE),
+                          labels = c("No wildlife", "Wildlife"))
+  )
+
+nrow(trails)
+```
+
+The file has 3,313 rows. I excluded 116 records with a rating of 0, which is outside the stated 1–5 scale, leaving 3,197 trails for the model. The difficulty field includes a value of 7 even though the description says the scale runs from 1 to 5. I keep the recorded values as categories so I do not pretend to know what the unexpected code means. The park field also contains very small groups and a few names that may not be national parks; that is why sample counts matter in the leaderboard.
+
+## Does the value of a view depend on route layout?
+
+The interaction test asks whether the view-rating difference changes across route types. I used a Type II test from `car::Anova()` and set the threshold to **α = 0.05**. The route-by-views interaction was not statistically significant, *F*(2, 3,127) = 2.46, *p* = .086. At this threshold, these data do not provide strong enough evidence that the view association differs by route type. The plotted estimates still show the pattern the interaction was designed to examine, but they should be read as suggestive rather than decisive.
+
+```{r}
+trail_model <- lm(
+  average_rating ~ park_name + length_miles + elevation_gain_1000ft +
+    difficulty_rating + route_type * has_views + has_waterfall + has_wildlife,
+  data = trails
+)
+
+car::Anova(trail_model, type = 2)
+```
+
+```{r}
+view_by_route <- emmeans(trail_model, ~ has_views | route_type)
+view_by_route
+```
+
+![Adjusted view and route estimates from the fitted model](interaction.png)
+
+```{r}
+view_plot <- emmip(trail_model, route_type ~ has_views, CIs = TRUE) +
+  labs(
+    title = "Views may matter differently across route layouts",
+    x = "View feature", y = "Adjusted expected rating (1–5)",
+    color = "Route layout"
+  ) +
+  theme_minimal(base_size = 12)
+view_plot
+```
+
+## Comparing route layouts fairly
+
+To compare route structures, I used estimated marginal means, which hold numeric trail scale at its average and average across the other model factors. Pairwise tests use Tukey adjustment to account for making multiple comparisons. I focus on the loop versus out-and-back comparison at α = 0.05. Loops have an adjusted estimate of 4.32, compared with 4.24 for out-and-back trails. The difference is about **0.08 rating points** and is statistically significant after Tukey adjustment (*p* ≈ .023). The size of the difference is small, even though the model distinguishes it statistically.
+
+```{r}
+route_means <- emmeans(trail_model, ~ route_type, weights = "equal")
+route_means
+pairs(route_means, adjust = "tukey")
+```
+
+Point-to-point routes have the highest adjusted mean in this dataset (about 4.51), but the requested loop versus out-and-back comparison favors loops by a modest amount. “Crowd favorite” here means a higher adjusted model estimate, not a universal preference.
+
+| Route layout | Adjusted rating |
+|:--|--:|
+| Point to point | 4.51 |
+| Loop | 4.32 |
+| Out and back | 4.24 |
+
+## Which trail highlights have the biggest payoff?
+
+The model explains about **16.6% of the observed rating variation** (R² = .166). It estimates a waterfall association of about **+0.10 rating points**, holding the other modeled traits fixed (*p* < .001). Wildlife is associated with about **+0.04 points** (*p* ≈ .049). Both estimates are small on a five-point scale. The view effect depends on route in the fitted model: the estimated difference is about +0.09 for loops, +0.17 for out-and-back trails, and −0.09 for point-to-point routes. However, the overall interaction test was not significant at α = .05, so the data do not establish that those view differences truly vary by route.
+
+Among the individual highlight estimates, waterfalls have the largest positive association. That does not mean waterfalls matter more to every hiker, or that other unmeasured qualities—crowding, trail maintenance, weather, or expectations—do not matter.
+
+| Highlight | Adjusted rating difference |
+|:--|--:|
+| Waterfall | +0.10 |
+| Wildlife | +0.04 |
+| Views: loop | +0.09 |
+| Views: out and back | +0.17 |
+| Views: point to point | −0.09 |
+
+```{r}
+summary(trail_model)
+```
+
+## The park leaderboard, with a sample-size check
+
+Raw park averages mix together very different kinds of trails. Estimated marginal means compare parks at the same modeled length and elevation gain, and average across the same route, difficulty, and highlight categories. This gives a baseline-adjusted comparison, not a measure of every visitor's experience.
+
+![Adjusted park estimates for parks with at least 10 trail records](parks.png)
+
+Among the best-represented parks, the leading adjusted estimates are Channel Islands (4.64; 20 trails), Canyonlands (4.61; 70), Haleakala (4.61; 14), Capitol Reef (4.55; 42), and Sequoia and Kings Canyon (4.54; 140). Their close estimates should not be read as a definitive ranking of visitor experience.
+
+```{r}
+park_means <- emmeans(trail_model, ~ park_name, weights = "equal") |>
+  as.data.frame() |>
+  left_join(trails |> count(park_name, name = "trail_records"), by = "park_name") |>
+  arrange(desc(emmean))
+
+park_means |> select(park_name, trail_records, emmean, SE, lower.CL, upper.CL) |>
+  kable(digits = 2, col.names = c("Park", "Trail records", "Adjusted rating", "SE", "95% CI low", "95% CI high"))
+```
+
+The highest adjusted estimate across all names is Fort Pickens National Park (about 4.81), but it is based on just **two trail records**. Wolf Trap and Kenai Fjords also appear near the top with one and two records, respectively. Those estimates are too sparse to call a reliable gold standard. If I require at least 10 trails for a more useful comparison, Channel Islands National Park leads at about **4.64** adjusted rating points (20 records). It is the better-supported leader in this dataset, though its interval and sample size still call for caution.
+
+Every park represented in the data is included in the model and ranking. Unequal park counts make estimates much less precise for some parks than others, so I focus the chart on parks with at least 10 trail records. The code produces the full ranked table when rendered.
+
+## Checking the model's assumptions
+
+The residual plots help check whether a straight-line model is a reasonable summary and whether errors have roughly constant spread and a roughly normal shape. Ratings are bounded and heavily concentrated near 4–5, so perfect normal residuals are not realistic here. The diagnostic plots show the shape of the departures rather than hiding them.
+
+Independence is the hardest assumption to assess with this file. There is one row per trail and no visitor-level identifiers or dates, but trails in the same park may share weather, maintenance, and visitor conditions. Similar or nearby trails could therefore have correlated errors. The model does not account for that clustering, which may make its standard errors too optimistic. These results are useful as adjusted descriptive comparisons, but should not be treated as precise causal effects.
+
+![Residual checks for fitted values and error spread](diagnostics.png)
+
+![Normal Q–Q plot of model residuals](qqplot.png)
+
+```{r}
+par(mfrow = c(1, 2))
+plot(trail_model, which = 1)  # residuals vs fitted: linearity and spread
+plot(trail_model, which = 2)  # normal Q-Q plot
+par(mfrow = c(1, 1))
+```
+
+## What I take away
+
+A memorable trail seems to be about more than how far it goes. In this model, waterfalls show the largest positive highlight association, loops edge out-and-back routes by a small amount, and point-to-point routes have the highest adjusted route mean. Views look most promising for out-and-back hikes, but the formal interaction evidence is not strong enough at the 5% level to make that a confident conclusion.
+
+For the park comparison, the raw model leader is too sparsely represented to crown. Among parks with at least 10 records, Channel Islands comes out on top after adjustment. I would describe that as the strongest supported lead in this dataset—not a final verdict on where every hiker will have the best day.
+
+## Reproducibility notes
+
+The code blocks are shown so readers can inspect the data preparation, model, tests, and plots. To rerun the analysis, keep `all_trails.json` in the same folder as this Quarto file and render with Quarto after installing the R packages listed in the first code block. The supplied HTML is a standalone preview; the `.qmd` file is the source for a fresh Quarto render.
