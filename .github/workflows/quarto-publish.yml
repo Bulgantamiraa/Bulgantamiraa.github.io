@@ -1,4 +1,4 @@
-name: Render Quarto and deploy to GitHub Pages
+name: Publish Mapping the Wild portfolio
 
 on:
   push:
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-deploy:
+  deploy:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -27,20 +27,10 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
-      - name: Set up R
-        uses: r-lib/actions/setup-r@v2
-
-      - name: Set up Quarto
-        uses: quarto-dev/quarto-actions/setup@v2
-
-      - name: Install analysis packages
-        run: Rscript -e 'install.packages(c("jsonlite", "dplyr", "ggplot2", "car", "emmeans", "knitr", "rmarkdown"), repos = "https://cloud.r-project.org")'
-
-      - name: Render Quarto article
-        run: quarto render Mapping_the_Wild.qmd --output-dir _site
-
-      - name: Make the article the site homepage
-        run: cp _site/Mapping_the_Wild.html _site/index.html
+      - name: Stage the self-contained portfolio
+        run: |
+          mkdir -p _site
+          cp index.html _site/index.html
 
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v4
